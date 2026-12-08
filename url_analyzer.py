@@ -6,6 +6,12 @@ from urllib.parse import urlsplit, urlunsplit
 from data_loader import load_dataset
 
 
+DOWNLOAD_EXTENSIONS = {
+    "zip", "rar", "7z", "exe", "bat", "cmd",
+    "ps1", "scr", "dll", "jar", "apk", "sh", "so", "bin"
+}
+
+
 @lru_cache(maxsize=1)
 def get_url_index():
     dataset = load_dataset()
@@ -75,6 +81,26 @@ def extract_features(normalized_url):
     except ValueError:
         has_ip = False
 
+    filename = path.lower().rsplit("/", 1)[-1]
+
+    if "." in filename:
+        file_extension = filename.rsplit(".", 1)[-1]
+    else:
+        file_extension = ""
+
+    is_github = hostname == "github.com"
+    is_raw_github = hostname == "raw.githubusercontent.com"
+
+    is_github_release_download = (
+        is_github
+        and "/releases/download/" in path.lower()
+    )
+
+    is_github_file_download = (
+        (is_github_release_download or is_raw_github)
+        and file_extension in DOWNLOAD_EXTENSIONS
+    )
+
     return {
         "url_length": len(normalized_url),
         "hostname_length": len(hostname),
@@ -90,13 +116,21 @@ def extract_features(normalized_url):
         "has_double_slash": "//" in path,
         "has_port": parts.port is not None,
         "path_length": len(path),
-        "query_length": len(parts.query)
+        "query_length": len(parts.query),
+        "is_github_file_download": is_github_file_download,
+        "file_extension": file_extension
     }
 
 
 def calculate_risk(features):
     score = 0
     reasons = []
+
+    if features["is_github_file_download"]:
+        score += 35
+        reasons.append(
+            "GitHub 다운로드 경로에서 실행 파일 또는 압축 파일 확장자가 확인되었습니다."
+        )
 
     if features["has_ip"]:
         score += 30
